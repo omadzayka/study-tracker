@@ -67,3 +67,53 @@ router.get('/', async (req, res) => {
       .populate('course', COURSE_FIELDS),
     Task.countDocuments(filter),
   ]);
+
+   res.json({ items, page, limit, total });
+});
+
+router.get('/:id', async (req, res) => {
+  const task = await Task.findById(req.params.id).populate('course', COURSE_FIELDS);
+  if (!task) {
+    throw new HttpError(404, `Task ${req.params.id} not found`);
+  }
+  res.json(task);
+});
+
+router.post('/', async (req, res) => {
+  const task = new Task(pick(req.body, CREATABLE));
+
+  // Validate first (missing title, malformed course id, bad status -> 400) ...
+  await task.validate();
+
+  // ... then make sure the referenced course really exists (-> 404).
+  const courseExists = await Course.exists({ _id: task.course });
+  if (!courseExists) {
+    throw new HttpError(404, `Course ${task.course} does not exist`);
+  }
+
+  await task.save();
+  await task.populate('course', COURSE_FIELDS);
+  res.status(201).json(task);
+});
+
+router.patch('/:id', async (req, res) => {
+  const task = await Task.findByIdAndUpdate(req.params.id, pick(req.body, EDITABLE), {
+    returnDocument: 'after',
+    runValidators: true,
+  }).populate('course', COURSE_FIELDS);
+
+  if (!task) {
+    throw new HttpError(404, `Task ${req.params.id} not found`);
+  }
+  res.json(task);
+});
+
+router.delete('/:id', async (req, res) => {
+  const task = await Task.findByIdAndDelete(req.params.id);
+  if (!task) {
+    throw new HttpError(404, `Task ${req.params.id} not found`);
+  }
+  res.status(204).end();
+});
+
+export default router;
