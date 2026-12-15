@@ -1,0 +1,58 @@
+# Study Tracker: nginx (client + reverse proxy) -> api (Express) -> mongo
+# Start:  cp .env.example .env   (fill it in)   then   docker compose up -d --build
+# All values come from the root .env file through ${VARIABLE} interpolation;
+# no secret is written in this file.
+
+name: study-tracker
+
+services:
+  nginx:
+    build: ./client
+    restart: unless-stopped
+    ports:
+      # The ONLY published port of the stack.
+      - "${HTTP_PORT:-8080}:80"
+    depends_on:
+      - api
+
+  api:
+    build: ./server
+    restart: unless-stopped
+    # No `ports:` section: only nginx (on the internal network) can reach it.
+    environment:
+      MONGODB_URI: "mongodb://${MONGO_ROOT_USER:?MONGO_ROOT_USER is not set in .env}:${MONGO_ROOT_PASSWORD:?MONGO_ROOT_PASSWORD is not set in .env}@mongo:27017/${MONGO_DB:-study-tracker}?authSource=admin"
+      PORT: "3000"
+      NODE_ENV: production
+    depends_on:
+      mongo:
+        # Wait for the healthcheck below, not just for the container to exist.
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/api/health').then((r) => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+
+  mongo:
+    image: mongo:8
+    restart: unless-stopped
+    # No `ports:` section: the database is never reachable from outside Docker.
+    environment:
+      # Setting these enables authentication and creates the root user on first start.
+      MONGO_INITDB_ROOT_USERNAME: ${MONGO_ROOT_USER:?MONGO_ROOT_USER is not set in .env}
+      MONGO_INITDB_ROOT_PASSWORD: ${MONGO_ROOT_PASSWORD:?MONGO_ROOT_PASSWORD is not set in .env}
+    volumes:
+      - mongo-data:/data/db
+    healthcheck:
+      # Connects through the service name, so the temporary localhost-only server
+      # that the image runs during first-time initialisation does not count as healthy.
+      # `ping` needs no authentication.
+      test: ["CMD", "mongosh", "--quiet", "--host", "mongo", "--eval", "db.adminCommand('ping').ok"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 30s
+
+volumes:
+  mongo-data:
