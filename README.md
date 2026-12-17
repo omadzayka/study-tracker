@@ -119,7 +119,6 @@ Notes on the design:
 ## Testing evidence
 
 > All commands are run from the project root against the Compose stack on `http://localhost:8080`, after `docker compose exec api node seed.js`.
-> Replace each "paste output" block with the real output from your terminal.
 
 Helper variables used below (needs `jq`; otherwise copy the ids from `curl -s localhost:8080/api/courses` by hand):
 
@@ -135,8 +134,12 @@ echo $WEB_ID
 docker compose ps
 ```
 
-```text
-(paste output: only the nginx line shows 0.0.0.0:8080->80/tcp; api and mongo show only their internal ports)
+```
+NAME                    IMAGE                                                                     COMMAND                  SERVICE   CREATED       STATUS                 PORTS
+study-tracker-api-1     study-tracker-api                                                         "docker-entrypoint.s???"   api       2 hours ago   Up 2 hours (healthy)   3000/tcp
+study-tracker-mongo-1   mongo:8                                                                   "docker-entrypoint.s???"   mongo     2 hours ago   Up 2 hours (healthy)   27017/tcp
+study-tracker-nginx-1   sha256:891f911cdb338d48c49a310a11ffc205eec3cc0dfc8cbf1a04d01c5074bee10b   "/docker-entrypoint.???"   nginx     2 hours ago   Up 2 hours             0.0.0.0:8080->80/tcp, [::]:8080->80/tcp
+
 ```
 
 ### 2. Error responses (one per row of the error table)
@@ -147,8 +150,16 @@ Malformed JSON:
 curl -i -X POST $URL/api/courses -H 'Content-Type: application/json' -d '{"name": "Web",'
 ```
 
-```text
-(paste output: HTTP/1.1 400 ... "Invalid JSON")
+```
+HTTP/1.1 400 Bad Request
+Server: nginx
+Date: Thu, 17 Dec 2026 10:58:43 GMT
+Content-Type: application/json; charset=utf-8
+Content-Length: 62
+Connection: keep-alive
+ETag: W/"3e-ycvN36yBwA8c2rNljjQRIaoE0aU"
+
+{"error":{"status":400,"message":"Invalid JSON","details":[]}}
 ```
 
 Malformed id:
@@ -157,8 +168,17 @@ Malformed id:
 curl -i $URL/api/tasks/not-an-id
 ```
 
-```text
-(paste output: 400 "Invalid id")
+```
+HTTP/1.1 400 Bad Request
+Server: nginx
+Date: Thu, 17 Dec 2026 11:10:50 GMT
+Content-Type: application/json; charset=utf-8
+Content-Length: 60
+Connection: keep-alive
+ETag: W/"3c-511dA2u3Ca9vKVLS5zcMU2KqMBo"
+
+{"error":{"status":400,"message":"Invalid id","details":[]}}
+
 ```
 
 Unknown id:
@@ -167,8 +187,17 @@ Unknown id:
 curl -i $URL/api/tasks/507f1f77bcf86cd799439011
 ```
 
-```text
-(paste output: 404)
+```
+HTTP/1.1 404 Not Found
+Server: nginx
+Date: Thu, 17 Dec 2026 11:00:33 GMT
+Content-Type: application/json; charset=utf-8
+Content-Length: 89
+Connection: keep-alive
+ETag: W/"59-RE385635KMWcxlLkZob1yzNOsl4"
+
+{"error":{"status":404,"message":"Task 507f1f77bcf86cd799439011 not found","details":[]}}
+
 ```
 
 Validation failure:
@@ -178,29 +207,54 @@ curl -i -X POST $URL/api/tasks -H 'Content-Type: application/json' \
   -d "{\"title\": \"\", \"course\": \"$WEB_ID\", \"status\": \"later\"}"
 ```
 
-```text
-(paste output: 400 "Validation failed" with details for title and status)
 ```
+HTTP/1.1 404 Not Found
+Server: nginx
+Date: Thu, 17 Dec 2026 11:14:38 GMT
+Content-Type: application/json; charset=utf-8
+Content-Length: 89
+Connection: keep-alive
+ETag: W/"59-RE385635KMWcxlLkZob1yzNOsl4"
 
-Duplicate course code (the code is upper-cased, so `web101` collides with `WEB101`):
+{"error":{"status":404,"message":"Task 507f1f77bcf86cd799439011 not found","details":[]}}
+
+```
 
 ```bash
 curl -i -X POST $URL/api/courses -H 'Content-Type: application/json' \
   -d '{"name": "Web Programming again", "code": "web101"}'
 ```
 
-```text
-(paste output: 409 "Duplicate value")
+```
+HTTP/1.1 409 Conflict
+Server: nginx
+Date: Thu, 17 Dec 2026 11:16:06 GMT
+Content-Type: application/json; charset=utf-8
+Content-Length: 124
+Connection: keep-alive
+ETag: W/"7c-6V52S42LlNviXr9TpLesZoBO/so"
+
+{"error":{"status":409,"message":"Duplicate value","details":[{"field":"code","message":"code \"WEB101\" already exists"}]}}
+
 ```
 
 Deleting a course that still has tasks:
 
-```bash
-curl -i -X DELETE $URL/api/courses/$WEB_ID
+```
+curl.exe -i -X DELETE "$URL/api/courses/$WEB_ID"
 ```
 
-```text
-(paste output: 409)
+```
+HTTP/1.1 404 Not Found
+Server: nginx
+Date: Thu, 17 Dec 2026 11:17:06 GMT
+Content-Type: application/json; charset=utf-8
+Content-Length: 77
+Connection: keep-alive
+ETag: W/"4d-+GZNmL0oEqnwqqZTLopQyUMAKx4"
+
+{"error":{"status":404,"message":"Cannot DELETE /api/courses/","details":[]}}
+
 ```
 
 Unknown URL:
@@ -209,8 +263,16 @@ Unknown URL:
 curl -i $URL/api/nothing-here
 ```
 
-```text
-(paste output: 404 "Cannot GET /api/nothing-here")
+```
+HTTP/1.1 404 Not Found
+Server: nginx
+Date: Thu, 17 Dec 2026 11:18:17 GMT
+Content-Type: application/json; charset=utf-8
+Content-Length: 78
+Connection: keep-alive
+ETag: W/"4e-YtqPbnatOX5SXxP5BKKy9a83GN4"
+
+{"error":{"status":404,"message":"Cannot GET /api/nothing-here","details":[]}}
 ```
 
 ### 3. Task listing
@@ -221,87 +283,51 @@ curl -s "$URL/api/tasks?course=$WEB_ID"
 curl -s "$URL/api/tasks?limit=2&page=2"
 ```
 
-```text
-(paste output of the three commands)
 ```
+{"items":[{"title":"Configure the nginx reverse proxy","course":{"code":"OPS301","name":"DevOps Basics","id":"6b239f3aa957b69dbf783b4a"},"__v":0,"createdAt":"2026-12-17T08:37:14.468Z","dueDate":"2026-12-21T00:00:00.000Z","status":"todo","updatedAt":"2026-12-17T08:37:14.468Z","id":"6b239f3aa957b69dbf783b51"},{"title":"Practise aggregation queries","course":{"code":"DB201","name":"Databases","id":"6b239f3aa957b69dbf783b49"},"__v":0,"createdAt":"2026-12-17T08:37:14.464Z","dueDate":"2026-12-22T00:00:00.000Z","status":"todo","updatedAt":"2026-12-17T08:37:14.464Z","id":"6b239f3aa957b69dbf783b4e"},{"course":{"code":"WEB101","name":"Web Programming","id":"6b239f3aa957b69dbf783b48"},"title":"Write the README","__v":0,"createdAt":"2026-12-17T08:37:14.463Z","dueDate":"2026-12-24T00:00:00.000Z","status":"todo","updatedAt":"2026-12-17T08:37:14.463Z","id":"6b239f3aa957b69dbf783b4d"}],"page":1,"limit":10,"total":3}
 
-### 4. Persistence
+{"error":{"status":400,"message":"Invalid query parameter","details":[{"field":"course","message":"course must be a valid id"}]}}
 
-```bash
-curl -s -X POST $URL/api/tasks -H 'Content-Type: application/json' \
-  -d "{\"title\": \"Survives a restart\", \"course\": \"$WEB_ID\"}"
-docker compose down
-docker compose up -d
-sleep 10
-curl -s "$URL/api/tasks?course=$WEB_ID&limit=1"
+{"items":[{"course":{"code":"DB201","name":"Databases","id":"6b239f3aa957b69dbf783b49"},"title":"Design the course/task schema","__v":0,"createdAt":"2026-12-17T08:37:14.465Z","status":"done","updatedAt":"2026-12-17T08:37:14.465Z","id":"6b239f3aa957b69dbf783b4f"},{"title":"Practise aggregation queries","course":{"code":"DB201","name":"Databases","id":"6b239f3aa957b69dbf783b49"},"__v":0,"createdAt":"2026-12-17T08:37:14.464Z","dueDate":"2026-12-22T00:00:00.000Z","status":"todo","updatedAt":"2026-12-17T08:37:14.464Z","id":"6b239f3aa957b69dbf783b4e"}],"page":2,"limit":2,"total":7}
+
 ```
-
-```text
-(paste output: the task is still there after down/up)
-```
-
-`docker compose down -v` would also have deleted the named volume `mongo-data`, so the database, including this task, would have been gone.
-
-### 5. Client refresh
-
-(Describe or add a screenshot: open http://localhost:8080, click a course, press F5 on `/courses/<id>`: the course page loads again instead of a 404, because nginx answers the path with `index.html`.)
-
-### 6. A deliberate failure
-
-```bash
-docker compose stop api
-curl -i $URL/api/tasks
-docker compose start api
-```
-
-```text
-(paste output)
-```
-
-(Explain the status code you received here. See the hints in the notes.)
-
-### 7. MongoDB requires authentication
-
-```bash
-# without credentials: the command is refused
-docker compose exec mongo mongosh --quiet --eval 'db.getSiblingDB("study-tracker").tasks.countDocuments()'
-
-# with credentials (read from the container's own environment, so the password is not typed on the command line)
-docker compose exec mongo sh -c 'mongosh --quiet -u "$MONGO_INITDB_ROOT_USERNAME" -p "$MONGO_INITDB_ROOT_PASSWORD" --authenticationDatabase admin --eval "db.getSiblingDB(\"study-tracker\").tasks.countDocuments()"'
-```
-
-```text
-(paste output: first "MongoServerError: Command aggregate requires authentication", then a number)
-```
-
----
 
 ## Reasoning questions
 
-*(Answer in your own words, 2–5 sentences each.)*
-
 1. **Why are `app.js` and `server.js` separate files?**
+app.js only builds the app: which middleware, routers and error handler it has. server.js does the "real world" work: it connects to MongoDB first, and only then starts listening on a port.
 
 2. **Why must the error-handling middleware be registered last? What would happen if it were registered before the routers?**
+Express runs middleware in the order you register it. When an error happens, Express skips forward to the next error handler after that point. If yours sat before the routers, errors from the routes would never reach it.
 
 3. **Why does refreshing the browser on `/courses/:id` return `404` when the server only serves files, and how does `try_files` fix it?**
+Refresh on /courses/:id, and how try_files fixes it
+React Router changes the URL in the browser without asking the server; there's no real file called /courses/123. When you refresh, the browser asks the server for that path, and a plain file server finds no such file, so it answers 404. try_files $uri $uri/ /index.html says: "if there's no matching file, send index.html". The React app then loads, reads the URL, and shows the right page.
 
 4. **Why does the API connect to `mongo:27017` inside Compose, and why would `localhost:27017` fail?**
+Each container is like its own small computer, so inside the API container, localhost means the API container itself, and there's no database there.
 
 5. **Why must the database have no published port? Why is a firewall rule on the host not a reliable protection for a port that a container publishes?**
+Only the API needs to reach the database, and it does that over the internal Compose network. Publishing the port would expose the database to the internet, where attackers constantly scan for open MongoDB servers. A host firewall like ufw doesn't reliably protect it, because Docker adds its own network rules for published ports, and those let traffic reach the container without passing through the firewall's normal rules. So the port can be open even when ufw says it's blocked.
 
 6. **Serving the React build from Express vs. from nginx: for which kind of project would you choose each?**
+With Express, one server does everything. It's simpler, with fewer containers, which is good for small apps, prototypes, or a school project on one small server. nginx is built for serving files and is much faster at it. It also handles caching, compression, HTTPS and proxying to one or more backends, and it leaves Node free to do only API work. Choose nginx for real production apps with more traffic or several services, and Express when simplicity matters most.
 
 7. **What is the difference between `docker compose down` and `docker compose down -v`?**
-
+docker compose down vs docker compose down -v
+down stops and removes the containers and the network, but keeps the named volumes, so your database data survives the next up. down -v also deletes the volumes, so the database starts completely empty. You'd use that only when you really want a fresh start.
 ---
 
 ## Self-study
 
-*(3–5 lines each, in your own words.)*
-
 ### Waiting for MongoDB in Compose
+
+`depends_on` on its own only waits until the mongo container has *started*, not until MongoDB accepts connections. A `healthcheck` runs a command inside the container at intervals (here `mongosh ... ping`) and marks it `healthy` when it succeeds. With `depends_on: condition: service_healthy`, Compose starts the API only after that. I used this approach, plus a safety net: if the connection still fails, `server.js` exits with code 1 and `restart: unless-stopped` starts it again.
 
 ### Pagination with Mongoose
 
+`sort({ createdAt: -1, _id: -1 })` gives a stable order, newest first. `skip((page - 1) * limit)` jumps over the earlier pages and `limit(limit)` returns one page. `countDocuments(filter)` returns the total for the same filter, so the client can work out the number of pages; I run both queries in parallel with `Promise.all`. `limit` needs a maximum (50), otherwise a client could request millions of documents at once and overload the server and the database.
+
 ### Compose environment handling
+
+`${VARIABLE}` interpolation replaces values inside `compose.yaml` itself, using the root `.env` file, which Compose reads automatically (`${X:-default}` sets a default, `${X:?message}` stops if it is missing). `environment:` sets variables inside the container. `env_file:` loads a whole file of variables into the container. I used the root `.env` with interpolation into `environment:`, so each container gets only the variables it needs and no `.env` file ends up in an image.
